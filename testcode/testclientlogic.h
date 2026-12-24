@@ -52,9 +52,12 @@ private:
         
     HRESULT ValidateBindingRequest(CRefCountedBuffer& spMsg, StunTransactionId* pTransId);
     HRESULT GenerateBindingResponseMessage(const CSocketAddress& addrMapped, const StunTransactionId& transid, CRefCountedBuffer& spMsg, const CSocketAddress* pResponseOrigin = NULL, const CSocketAddress* pOtherAddress = NULL);
-    
+    HRESULT GenerateErrorResponseMessage(const StunTransactionId& transid, uint16_t errorCode, CRefCountedBuffer& spMsg);
+
     HRESULT Test1();
     HRESULT TestBindingResponseValidation();
+    HRESULT TestFilteringErrorResponse();
+    HRESULT TestFilteringUnexpectedSource();
     
     
     HRESULT TestBehaviorAndFiltering(bool fBehaviorTest, NatBehavior behavior, bool fFilteringTest, NatFiltering filtering);

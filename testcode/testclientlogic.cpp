@@ -35,7 +35,8 @@ HRESULT CTestClientLogic::Run()
     
     ChkA(Test1());
     ChkA(TestBindingResponseValidation());
-
+    ChkA(TestFilteringErrorResponse());
+    ChkA(TestFilteringUnexpectedSource());
 
     for (size_t i = 0; i < behaviorTests.size(); i++)
     {
@@ -66,64 +67,6 @@ HRESULT CTestClientLogic::Run()
 Cleanup:
     return hr;
 }
-
-HRESULT CTestClientLogic::TestBindingResponseValidation()
-{
-    HRESULT hr = S_OK;
-    HRESULT hrTmp = S_OK;
-    StunClientLogicConfig config = {};
-    CStunClientLogic clientlogic;
-    CStunClientLogic originMismatchLogic;
-    CRefCountedBuffer spMsgOut(new CBuffer(MAX_STUN_MESSAGE_SIZE));
-    CRefCountedBuffer spMsgIn(new CBuffer(MAX_STUN_MESSAGE_SIZE));
-    StunClientResults results;
-    StunTransactionId transid;
-    CSocketAddress addrServer(0xaaaaaaaa, 1001);
-    CSocketAddress addrWrongSource(0xbbbbbbbb, 1001);
-    CSocketAddress addrLocal(0xdddddddd, 4444);
-    CSocketAddress addrMapped(0xeeeeeeee, 5555);
-    CSocketAddress addrOther(0xbbbbbbbb, 1002);
-    CSocketAddress addrBadOrigin(0xcccccccc, 9999);
-    CSocketAddress addrDest;
-
-    config.addrServer = addrServer;
-    config.fBehaviorTest = false;
-    config.fFilteringTest = false;
-    config.timeoutSeconds = 0;
-    config.uMaxAttempts = 1;
-    config.fTimeoutIsInstant = true;
-
-    ChkA(clientlogic.Initialize(config));
-    ChkA(clientlogic.GetNextMessage(spMsgOut, &addrDest, 0));
-    ChkA(ValidateBindingRequest(spMsgOut, &transid));
-    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrServer, &addrOther));
-
-    // A response from a source other than the configured server must not complete Test I.
-    ChkIfA(SUCCEEDED(clientlogic.ProcessResponse(spMsgIn, addrWrongSource, addrLocal)), E_UNEXPECTED);
-    ChkA(clientlogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
-
-    hrTmp = clientlogic.GetNextMessage(spMsgOut, &addrDest, 1);
-    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
-    ChkA(clientlogic.GetResults(&results));
-    ChkIfA(!results.fBindingTestSuccess || !results.fHasOtherAddress, E_UNEXPECTED);
-
-    // A mismatching RESPONSE-ORIGIN indicates server-side translation; the
-    // basic mapped address remains useful, but OTHER-ADDRESS is not trusted.
-    ChkA(originMismatchLogic.Initialize(config));
-    ChkA(originMismatchLogic.GetNextMessage(spMsgOut, &addrDest, 0));
-    ChkA(ValidateBindingRequest(spMsgOut, &transid));
-    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrBadOrigin, &addrOther));
-    ChkA(originMismatchLogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
-
-    hrTmp = originMismatchLogic.GetNextMessage(spMsgOut, &addrDest, 1);
-    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
-    ChkA(originMismatchLogic.GetResults(&results));
-    ChkIfA(!results.fBindingTestSuccess || results.fHasOtherAddress, E_UNEXPECTED);
-
-Cleanup:
-    return hr;
-}
-
 
 HRESULT CTestClientLogic::ValidateBindingRequest(CRefCountedBuffer& spMsg, StunTransactionId* pTransId)
 {
@@ -574,3 +517,148 @@ Cleanup:
     return hr;
 }
 
+
+HRESULT CTestClientLogic::TestBindingResponseValidation()
+{
+    HRESULT hr = S_OK;
+    HRESULT hrTmp = S_OK;
+    StunClientLogicConfig config = {};
+    CStunClientLogic clientlogic;
+    CStunClientLogic originMismatchLogic;
+    CRefCountedBuffer spMsgOut(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    CRefCountedBuffer spMsgIn(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    StunClientResults results;
+    StunTransactionId transid;
+    CSocketAddress addrServer(0xaaaaaaaa, 1001);
+    CSocketAddress addrWrongSource(0xbbbbbbbb, 1001);
+    CSocketAddress addrLocal(0xdddddddd, 4444);
+    CSocketAddress addrMapped(0xeeeeeeee, 5555);
+    CSocketAddress addrOther(0xbbbbbbbb, 1002);
+    CSocketAddress addrBadOrigin(0xcccccccc, 9999);
+    CSocketAddress addrDest;
+
+    config.addrServer = addrServer;
+    config.fBehaviorTest = false;
+    config.fFilteringTest = false;
+    config.timeoutSeconds = 0;
+    config.uMaxAttempts = 1;
+    config.fTimeoutIsInstant = true;
+
+    ChkA(clientlogic.Initialize(config));
+    ChkA(clientlogic.GetNextMessage(spMsgOut, &addrDest, 0));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrServer, &addrOther));
+
+    // A response from a source other than the configured server must not complete Test I.
+    ChkIfA(SUCCEEDED(clientlogic.ProcessResponse(spMsgIn, addrWrongSource, addrLocal)), E_UNEXPECTED);
+    ChkA(clientlogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
+
+    hrTmp = clientlogic.GetNextMessage(spMsgOut, &addrDest, 1);
+    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
+    ChkA(clientlogic.GetResults(&results));
+    ChkIfA(!results.fBindingTestSuccess || !results.fHasOtherAddress, E_UNEXPECTED);
+
+    // A mismatching RESPONSE-ORIGIN indicates server-side translation; the
+    // basic mapped address remains useful, but OTHER-ADDRESS is not trusted.
+    ChkA(originMismatchLogic.Initialize(config));
+    ChkA(originMismatchLogic.GetNextMessage(spMsgOut, &addrDest, 0));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrBadOrigin, &addrOther));
+    ChkA(originMismatchLogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
+
+    hrTmp = originMismatchLogic.GetNextMessage(spMsgOut, &addrDest, 1);
+    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
+    ChkA(originMismatchLogic.GetResults(&results));
+    ChkIfA(!results.fBindingTestSuccess || results.fHasOtherAddress, E_UNEXPECTED);
+
+Cleanup:
+    return hr;
+}
+
+HRESULT CTestClientLogic::TestFilteringErrorResponse()
+{
+    HRESULT hr = S_OK;
+    HRESULT hrTmp = S_OK;
+    StunClientLogicConfig config = {};
+    CStunClientLogic clientlogic;
+    CRefCountedBuffer spMsgOut(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    CRefCountedBuffer spMsgIn(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    StunClientResults results;
+    StunTransactionId transid;
+    CSocketAddress addrServer(0xaaaaaaaa, 1001);
+    CSocketAddress addrLocal(0xdddddddd, 4444);
+    CSocketAddress addrMapped(0xeeeeeeee, 5555);
+    CSocketAddress addrOther(0xbbbbbbbb, 1002);
+
+    config.addrServer = addrServer;
+    config.fBehaviorTest = false;
+    config.fFilteringTest = true;
+    config.timeoutSeconds = 0;
+    config.uMaxAttempts = 1;
+    config.fTimeoutIsInstant = true;
+
+    ChkA(clientlogic.Initialize(config));
+    ChkA(clientlogic.GetNextMessage(spMsgOut, &addrServer, 0));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrServer, &addrOther));
+    ChkA(clientlogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
+
+    // A valid STUN 420 response is a server capability failure, not evidence
+    // that the NAT filtered the response.
+    ChkA(clientlogic.GetNextMessage(spMsgOut, &addrServer, 1));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateErrorResponseMessage(transid, 420, spMsgIn));
+    ChkA(clientlogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
+
+    hrTmp = clientlogic.GetNextMessage(spMsgOut, &addrServer, 2);
+    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
+    ChkA(clientlogic.GetResults(&results));
+    ChkIfA(results.fFilteringTestSuccess || !results.fFilteringTestFailed || results.fGotTest3Response, E_UNEXPECTED);
+
+Cleanup:
+    return hr;
+}
+
+HRESULT CTestClientLogic::TestFilteringUnexpectedSource()
+{
+    HRESULT hr = S_OK;
+    HRESULT hrTmp = S_OK;
+    StunClientLogicConfig config = {};
+    CStunClientLogic clientlogic;
+    CRefCountedBuffer spMsgOut(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    CRefCountedBuffer spMsgIn(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    StunClientResults results;
+    StunTransactionId transid;
+    CSocketAddress addrServer(0xaaaaaaaa, 1001);
+    CSocketAddress addrLocal(0xdddddddd, 4444);
+    CSocketAddress addrMapped(0xeeeeeeee, 5555);
+    CSocketAddress addrOther(0xbbbbbbbb, 1002);
+
+    config.addrServer = addrServer;
+    config.fBehaviorTest = false;
+    config.fFilteringTest = true;
+    config.timeoutSeconds = 0;
+    config.uMaxAttempts = 1;
+    config.fTimeoutIsInstant = true;
+
+    ChkA(clientlogic.Initialize(config));
+    ChkA(clientlogic.GetNextMessage(spMsgOut, &addrServer, 0));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrServer, &addrOther));
+    ChkA(clientlogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
+
+    ChkA(clientlogic.GetNextMessage(spMsgOut, &addrServer, 1));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn));
+    ChkIfA(SUCCEEDED(clientlogic.ProcessResponse(spMsgIn, addrServer, addrLocal)), E_UNEXPECTED);
+
+    // If retries expire after a matching response from the wrong endpoint,
+    // the result must be failed rather than inferred as APDF.
+    hrTmp = clientlogic.GetNextMessage(spMsgOut, &addrServer, 2);
+    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
+    ChkA(clientlogic.GetResults(&results));
+    ChkIfA(results.fFilteringTestSuccess || !results.fFilteringTestFailed || results.fGotTest3Response, E_UNEXPECTED);
+
+Cleanup:
+    return hr;
+}

@@ -43,6 +43,7 @@ void StunClientResults::Init()
     filtering = UnknownFiltering;
     fGotTest2Response = false;
     fGotTest3Response = false;
+    fFilteringTestFailed = false;
 
     addrLocal = addrZero;
     addrMapped = addrZero;

@@ -97,7 +97,8 @@ class CFilteringTest : public CStunClientTestBase
 {
 protected:
     bool _fIsTest3;
-    
+    bool _fReceivedInvalidResponse;
+
 public:
     CFilteringTest();
 

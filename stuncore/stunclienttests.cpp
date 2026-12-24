@@ -394,9 +394,10 @@ void CBehaviorTest::RunAsTest3(bool fSetAsTest3)
 // ----------------------------------------------------------------------------------
 
 
-CFilteringTest::CFilteringTest()
+CFilteringTest::CFilteringTest() :
+_fIsTest3(false),
+_fReceivedInvalidResponse(false)
 {
-    _fIsTest3 = false;
 }
 
 
@@ -415,7 +416,7 @@ bool CFilteringTest::IsReadyToRun()
     // we can run if the CBasicBindingTest succeeded and we have an valid "other" address
     bool fRet = ((_fCompleted==false) && _pResults->fBindingTestSuccess &&
         _pResults->fHasOtherAddress && fHasValidOtherAddresses &&
-        (_pResults->fFilteringTestSuccess==false) && (_pResults->fGotTest2Response==false));
+        (_pResults->fFilteringTestSuccess==false) && (_pResults->fFilteringTestFailed==false) && (_pResults->fGotTest2Response==false));
 
     return fRet;
 }
@@ -459,15 +460,39 @@ HRESULT CFilteringTest::ProcessResponse(CRefCountedBuffer& spMsg, CSocketAddress
     HRESULT hr = S_OK;
     CStunMessageReader reader;
     CSocketAddress addrExpected;
+    uint16_t errorCode = 0;
 
 
     // BasicReaderValidation will check the transactionID is correct
     Chk(BasicReaderValidation(spMsg, reader));
 
-    if (reader.GetMessageClass() != StunMsgClassSuccessResponse ||
-        reader.GetMessageType() != StunMsgTypeBinding)
+    if (reader.GetMessageType() != StunMsgTypeBinding)
     {
-        Logging::LogMsg(LL_DEBUG, "Ignoring non-Binding success response in filtering test");
+        _fReceivedInvalidResponse = true;
+        Logging::LogMsg(LL_DEBUG, "Ignoring non-Binding response in filtering test");
+        return E_FAIL;
+    }
+
+    if (reader.GetMessageClass() == StunMsgClassFailureResponse)
+    {
+        if (SUCCEEDED(reader.GetErrorCode(&errorCode)))
+        {
+            Logging::LogMsg(LL_ALWAYS, "Filtering test rejected by STUN server (error %u)", errorCode);
+        }
+        else
+        {
+            Logging::LogMsg(LL_ALWAYS, "Filtering test rejected by STUN server (error response)");
+        }
+
+        _fCompleted = true;
+        _pResults->fFilteringTestFailed = true;
+        return S_OK;
+    }
+
+    if (reader.GetMessageClass() != StunMsgClassSuccessResponse)
+    {
+        _fReceivedInvalidResponse = true;
+        Logging::LogMsg(LL_DEBUG, "Ignoring non-success response in filtering test");
         return E_FAIL;
     }
 
@@ -481,9 +506,11 @@ HRESULT CFilteringTest::ProcessResponse(CRefCountedBuffer& spMsg, CSocketAddress
         addrExpected.ToStringBuffer(szExpected, sizeof(szExpected));
         addrRemote.ToStringBuffer(szRemote, sizeof(szRemote));
         Logging::LogMsg(LL_DEBUG, "Ignoring filtering response from unexpected source (expected %s, got %s)", szExpected, szRemote);
+        _fReceivedInvalidResponse = true;
         return E_FAIL;
     }
 
+    _fReceivedInvalidResponse = false;
     _fCompleted = true;
 
     if (_fIsTest3)
@@ -507,16 +534,21 @@ Cleanup:
 
 void CFilteringTest::NotifyTimeout()
 {
-    // in the filtering test, it's expected to not get a response for test2 or test3
     _fCompleted = true;
 
-    // if we didn't get a response in test3, that implies we never got a response in test2 (because we don't run test3 if test2 got a response)
+    if (_fReceivedInvalidResponse)
+    {
+        Logging::LogMsg(LL_ALWAYS, "Filtering test received invalid responses; refusing to infer filtering behavior");
+        _pResults->fFilteringTestFailed = true;
+        return;
+    }
+
+    // A timeout in Test II permits Test III; a timeout in Test III implies APDF.
     if (_fIsTest3)
     {
         _pResults->fFilteringTestSuccess = true;
         _pResults->filtering = ::AddressAndPortDependentFiltering;
     }
-
 }
 
 void CFilteringTest::RunAsTest3(bool fSetAsTest3)

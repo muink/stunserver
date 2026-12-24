@@ -59,6 +59,7 @@ struct StunClientResults
     NatFiltering filtering;
     bool fGotTest2Response;
     bool fGotTest3Response;
+    bool fFilteringTestFailed;
     // -----------------------------------------
     
     uint32_t errorBitmask;
