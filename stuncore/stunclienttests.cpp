@@ -150,9 +150,28 @@ HRESULT CBasicBindingTest::ProcessResponse(CRefCountedBuffer& spMsg, CSocketAddr
     CStunMessageReader reader;
     CSocketAddress addrMapped;
     CSocketAddress addrOther;
+    CSocketAddress addrResponseOrigin;
     bool fHasOtherAddress = false;
 
+
     Chk(BasicReaderValidation(spMsg, reader));
+
+    if (reader.GetMessageClass() != StunMsgClassSuccessResponse ||
+        reader.GetMessageType() != StunMsgTypeBinding)
+    {
+        Logging::LogMsg(LL_DEBUG, "Ignoring non-Binding success response in basic binding test");
+        return E_FAIL;
+    }
+
+    if (!addrRemote.IsSameIP_and_Port(_pConfig->addrServer))
+    {
+        char szExpected[100];
+        char szRemote[100];
+        _pConfig->addrServer.ToStringBuffer(szExpected, sizeof(szExpected));
+        addrRemote.ToStringBuffer(szRemote, sizeof(szRemote));
+        Logging::LogMsg(LL_DEBUG, "Ignoring binding response from unexpected source (expected %s, got %s)", szExpected, szRemote);
+        return E_FAIL;
+    }
 
     hr = reader.GetXorMappedAddress(&addrMapped);
     if (FAILED(hr))
@@ -162,15 +181,25 @@ HRESULT CBasicBindingTest::ProcessResponse(CRefCountedBuffer& spMsg, CSocketAddr
     Chk(hr); // again drop the message if we can't parse the binding response
 
     fHasOtherAddress = SUCCEEDED(reader.GetOtherAddress(&addrOther));
+    if (SUCCEEDED(reader.GetResponseOriginAddress(&addrResponseOrigin)) &&
+        !addrResponseOrigin.IsSameIP_and_Port(addrRemote))
+    {
+        char szOrigin[100];
+        char szRemote[100];
+        addrResponseOrigin.ToStringBuffer(szOrigin, sizeof(szOrigin));
+        addrRemote.ToStringBuffer(szRemote, sizeof(szRemote));
+        Logging::LogMsg(LL_DEBUG, "RESPONSE-ORIGIN (%s) differs from packet source (%s); disabling NAT behavior discovery", szOrigin, szRemote);
+        fHasOtherAddress = false;
+    }
 
-    // ok, we got a response.  So we are done
+    // Keep the basic mapped address even when the server's alternate topology
+    // cannot be trusted for NAT behavior discovery.
     _fCompleted = true;
     _pResults->fBindingTestSuccess = true;
     _pResults->fIsDirect = addrLocal.IsSameIP_and_Port(addrMapped);
     _pResults->addrLocal = addrLocal;
     _pResults->addrMapped = addrMapped;
     _pResults->fHasOtherAddress = fHasOtherAddress;
-
 
     if (fHasOtherAddress)
     {
@@ -185,10 +214,9 @@ HRESULT CBasicBindingTest::ProcessResponse(CRefCountedBuffer& spMsg, CSocketAddr
         if (Logging::GetLogLevel() >= LL_DEBUG)
         {
             char sz[100];
-            addrOther.ToStringBuffer(sz, 100);
-            Logging::LogMsg(LL_DEBUG, "Other address is %s\n",sz);
+            addrOther.ToStringBuffer(sz, sizeof(sz));
+            Logging::LogMsg(LL_DEBUG, "Other address is %s\n", sz);
         }
-
     }
 
 Cleanup:

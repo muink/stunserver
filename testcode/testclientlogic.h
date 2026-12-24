@@ -51,9 +51,10 @@ private:
 
         
     HRESULT ValidateBindingRequest(CRefCountedBuffer& spMsg, StunTransactionId* pTransId);
-    HRESULT GenerateBindingResponseMessage(const CSocketAddress& addrMapped , const StunTransactionId& transid, CRefCountedBuffer& spMsg);
+    HRESULT GenerateBindingResponseMessage(const CSocketAddress& addrMapped, const StunTransactionId& transid, CRefCountedBuffer& spMsg, const CSocketAddress* pResponseOrigin = NULL, const CSocketAddress* pOtherAddress = NULL);
     
     HRESULT Test1();
+    HRESULT TestBindingResponseValidation();
     
     
     HRESULT TestBehaviorAndFiltering(bool fBehaviorTest, NatBehavior behavior, bool fFilteringTest, NatFiltering filtering);

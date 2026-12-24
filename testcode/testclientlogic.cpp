@@ -34,6 +34,7 @@ HRESULT CTestClientLogic::Run()
 
     
     ChkA(Test1());
+    ChkA(TestBindingResponseValidation());
 
 
     for (size_t i = 0; i < behaviorTests.size(); i++)
@@ -66,6 +67,64 @@ Cleanup:
     return hr;
 }
 
+HRESULT CTestClientLogic::TestBindingResponseValidation()
+{
+    HRESULT hr = S_OK;
+    HRESULT hrTmp = S_OK;
+    StunClientLogicConfig config = {};
+    CStunClientLogic clientlogic;
+    CStunClientLogic originMismatchLogic;
+    CRefCountedBuffer spMsgOut(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    CRefCountedBuffer spMsgIn(new CBuffer(MAX_STUN_MESSAGE_SIZE));
+    StunClientResults results;
+    StunTransactionId transid;
+    CSocketAddress addrServer(0xaaaaaaaa, 1001);
+    CSocketAddress addrWrongSource(0xbbbbbbbb, 1001);
+    CSocketAddress addrLocal(0xdddddddd, 4444);
+    CSocketAddress addrMapped(0xeeeeeeee, 5555);
+    CSocketAddress addrOther(0xbbbbbbbb, 1002);
+    CSocketAddress addrBadOrigin(0xcccccccc, 9999);
+    CSocketAddress addrDest;
+
+    config.addrServer = addrServer;
+    config.fBehaviorTest = false;
+    config.fFilteringTest = false;
+    config.timeoutSeconds = 0;
+    config.uMaxAttempts = 1;
+    config.fTimeoutIsInstant = true;
+
+    ChkA(clientlogic.Initialize(config));
+    ChkA(clientlogic.GetNextMessage(spMsgOut, &addrDest, 0));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrServer, &addrOther));
+
+    // A response from a source other than the configured server must not complete Test I.
+    ChkIfA(SUCCEEDED(clientlogic.ProcessResponse(spMsgIn, addrWrongSource, addrLocal)), E_UNEXPECTED);
+    ChkA(clientlogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
+
+    hrTmp = clientlogic.GetNextMessage(spMsgOut, &addrDest, 1);
+    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
+    ChkA(clientlogic.GetResults(&results));
+    ChkIfA(!results.fBindingTestSuccess || !results.fHasOtherAddress, E_UNEXPECTED);
+
+    // A mismatching RESPONSE-ORIGIN indicates server-side translation; the
+    // basic mapped address remains useful, but OTHER-ADDRESS is not trusted.
+    ChkA(originMismatchLogic.Initialize(config));
+    ChkA(originMismatchLogic.GetNextMessage(spMsgOut, &addrDest, 0));
+    ChkA(ValidateBindingRequest(spMsgOut, &transid));
+    ChkA(GenerateBindingResponseMessage(addrMapped, transid, spMsgIn, &addrBadOrigin, &addrOther));
+    ChkA(originMismatchLogic.ProcessResponse(spMsgIn, addrServer, addrLocal));
+
+    hrTmp = originMismatchLogic.GetNextMessage(spMsgOut, &addrDest, 1);
+    ChkIfA(hrTmp != E_STUNCLIENT_RESULTS_READY, E_UNEXPECTED);
+    ChkA(originMismatchLogic.GetResults(&results));
+    ChkIfA(!results.fBindingTestSuccess || results.fHasOtherAddress, E_UNEXPECTED);
+
+Cleanup:
+    return hr;
+}
+
+
 HRESULT CTestClientLogic::ValidateBindingRequest(CRefCountedBuffer& spMsg, StunTransactionId* pTransId)
 {
     HRESULT hr = S_OK;
@@ -85,18 +144,49 @@ Cleanup:
     return hr;
 }
 
-HRESULT CTestClientLogic::GenerateBindingResponseMessage(const CSocketAddress& addrMapped, const StunTransactionId& transid, CRefCountedBuffer& spMsg)
+HRESULT CTestClientLogic::GenerateBindingResponseMessage(
+    const CSocketAddress& addrMapped,
+    const StunTransactionId& transid,
+    CRefCountedBuffer& spMsg,
+    const CSocketAddress* pResponseOrigin,
+    const CSocketAddress* pOtherAddress)
 {
     HRESULT hr = S_OK;
-    
+
     CStunMessageBuilder builder;
     builder.GetStream().Attach(spMsg, true);
-    
+
     ChkA(builder.AddBindingResponseHeader(true));
     ChkA(builder.AddTransactionId(transid));
     ChkA(builder.AddXorMappedAddress(addrMapped));
+    if (pResponseOrigin)
+    {
+        ChkA(builder.AddResponseOriginAddress(*pResponseOrigin));
+    }
+    if (pOtherAddress)
+    {
+        ChkA(builder.AddOtherAddress(*pOtherAddress));
+    }
     ChkA(builder.FixLengthField());
-Cleanup:    
+Cleanup:
+    return hr;
+}
+
+HRESULT CTestClientLogic::GenerateErrorResponseMessage(
+    const StunTransactionId& transid,
+    uint16_t errorCode,
+    CRefCountedBuffer& spMsg)
+{
+    HRESULT hr = S_OK;
+
+    CStunMessageBuilder builder;
+    builder.GetStream().Attach(spMsg, true);
+
+    ChkA(builder.AddBindingResponseHeader(false));
+    ChkA(builder.AddTransactionId(transid));
+    ChkA(builder.AddErrorCode(errorCode, "Filtering test is not supported"));
+    ChkA(builder.FixLengthField());
+Cleanup:
     return hr;
 }
 
